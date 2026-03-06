@@ -1,0 +1,51 @@
+Debe tener Node.js 
+__________________________________
+Instalar dependencias
+npm install express mysql2 dotenv
+npm install --save-dev nodemon
+
+__________________________________
+DB XAMPP
+CREATE DATABASE motosmart;
+
+USE motosmart;
+
+CREATE TABLE motos (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  marca VARCHAR(100),
+  modelo VARCHAR(100),
+  cilindraje INT
+);
+
+__________________________________
+Para doocker  
+docker-compose up --build
+
+
+docker exec -it motosmart_db mysql -u root -p
+Contraseña: root (Cuando se ingrese no la deja ver por ende debes confiar en el proceso :D ) 
+
+USE motosmart;
+
+CREATE TABLE motos (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  marca VARCHAR(100),
+  modelo VARCHAR(100),
+  cilindraje INT
+);
+
+__________________________________
+Dashboard (Interfaz Web)
+Este repositorio incluye un microservicio adicional llamado **dashboard** (React + Nginx) que consume la API.
+
+Docker (recomendado):
+1) Levantar todo:
+   docker-compose up --build
+
+2) Ver dashboard:
+   http://localhost:8080
+
+3) Probar API:
+   http://localhost:4000/api/motos
+
+Nota: el dashboard usa un proxy en Nginx para /api -> backend, por eso no necesitas configurar CORS.
