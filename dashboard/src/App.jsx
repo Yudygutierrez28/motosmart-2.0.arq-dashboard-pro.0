@@ -1,6 +1,29 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { BarChart3, Database, Plus, RefreshCcw, Search, Tag, Wrench } from 'lucide-react'
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, PieChart, Pie, Cell } from 'recharts'
+import {
+  BarChart3,
+  Database,
+  Plus,
+  RefreshCcw,
+  Search,
+  Tag,
+  Wrench,
+  Menu,
+  X,
+  ChevronRight,
+  Filter,
+} from 'lucide-react'
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
+  PieChart,
+  Pie,
+  Cell,
+} from 'recharts'
 import { Card } from './components/Card.jsx'
 import { DataTable } from './components/DataTable.jsx'
 import { Modal } from './components/Modal.jsx'
@@ -21,7 +44,7 @@ function useMotos() {
       const data = await r.json()
       setMotos(Array.isArray(data) ? data : [])
     } catch (e) {
-      setError('No pude cargar las motos. Verifica que el backend y la DB estén arriba.')
+      setError('No pude cargar las motos. Verifica que el backend y la base de datos estén arriba.')
     } finally {
       setLoading(false)
     }
@@ -43,41 +66,103 @@ function groupCount(items, keyFn) {
   return Array.from(map.entries()).map(([name, value]) => ({ name, value }))
 }
 
+function normalizarSeccion(seccion) {
+  const nombres = {
+    analitica: 'Analítica',
+    datos: 'Datos',
+    operacion: 'Operación',
+  }
+  return nombres[seccion] || 'Dashboard'
+}
+
+function cumpleRango(cilindraje, rango) {
+  const cc = Number(cilindraje)
+  if (!Number.isFinite(cc)) return rango === 'todos'
+
+  switch (rango) {
+    case 'bajo':
+      return cc <= 150
+    case 'medio':
+      return cc >= 151 && cc <= 300
+    case 'alto':
+      return cc >= 301 && cc <= 600
+    case 'premium':
+      return cc >= 601
+    default:
+      return true
+  }
+}
+
 export default function App() {
   const { motos, loading, error, refresh, setError } = useMotos()
 
   const [q, setQ] = useState('')
   const [openCreate, setOpenCreate] = useState(false)
-  const [form, setForm] = useState({ marca: '', modelo: '', cilindraje: '' })
   const [saving, setSaving] = useState(false)
-  const [seccionActiva, setSeccionActiva] = useState('analitica')
   const [success, setSuccess] = useState('')
+  const [seccionActiva, setSeccionActiva] = useState('analitica')
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [marcaFiltro, setMarcaFiltro] = useState('todas')
+  const [rangoFiltro, setRangoFiltro] = useState('todos')
+
+  const [form, setForm] = useState({
+    marca: '',
+    modelo: '',
+    cilindraje: '',
+  })
+
+  const marcasDisponibles = useMemo(() => {
+    return Array.from(
+      new Set(
+        motos
+          .map((m) => String(m.marca ?? '').trim())
+          .filter(Boolean)
+      )
+    ).sort((a, b) => a.localeCompare(b))
+  }, [motos])
 
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase()
-    if (!s) return motos
-    return motos.filter(m =>
-      String(m.marca ?? '').toLowerCase().includes(s) ||
-      String(m.modelo ?? '').toLowerCase().includes(s) ||
-      String(m.cilindraje ?? '').toLowerCase().includes(s)
-    )
-  }, [motos, q])
 
-  // Todo lo visual ahora usa filtered para que la búsqueda sí afecte dashboard completo
+    return motos.filter((m) => {
+      const matchTexto =
+        !s ||
+        String(m.marca ?? '').toLowerCase().includes(s) ||
+        String(m.modelo ?? '').toLowerCase().includes(s) ||
+        String(m.cilindraje ?? '').toLowerCase().includes(s)
+
+      const matchMarca =
+        marcaFiltro === 'todas' ||
+        String(m.marca ?? '').trim().toLowerCase() === marcaFiltro.toLowerCase()
+
+      const matchRango = cumpleRango(m.cilindraje, rangoFiltro)
+
+      return matchTexto && matchMarca && matchRango
+    })
+  }, [motos, q, marcaFiltro, rangoFiltro])
+
   const total = filtered.length
 
   const marcas = useMemo(() => {
-    return groupCount(filtered, m => m.marca || 'Sin marca')
+    return groupCount(filtered, (m) => m.marca || 'Sin marca')
       .sort((a, b) => b.value - a.value)
       .slice(0, 8)
-      .map(d => ({ marca: d.name, cantidad: d.value }))
+      .map((d) => ({ marca: d.name, cantidad: d.value }))
   }, [filtered])
 
   const cilindrajes = useMemo(() => {
-    const nums = filtered.map(m => Number(m.cilindraje)).filter(n => Number.isFinite(n))
-    const avg = nums.length ? Math.round(nums.reduce((a, b) => a + b, 0) / nums.length) : 0
+    const nums = filtered
+      .map((m) => Number(m.cilindraje))
+      .filter((n) => Number.isFinite(n))
+
+    const avg = nums.length
+      ? Math.round(nums.reduce((a, b) => a + b, 0) / nums.length)
+      : 0
+
     const max = nums.length ? Math.max(...nums) : 0
-    return { avg, max }
+    const min = nums.length ? Math.min(...nums) : 0
+
+    return { avg, max, min }
   }, [filtered])
 
   const pieData = useMemo(() => {
@@ -85,16 +170,20 @@ export default function App() {
       { name: '≤150', test: (x) => x <= 150 },
       { name: '151–300', test: (x) => x >= 151 && x <= 300 },
       { name: '301–600', test: (x) => x >= 301 && x <= 600 },
-      { name: '601–900', test: (x) => x >= 601 && x <= 900 },
-      { name: '≥901', test: (x) => x >= 901 },
+      { name: '601+', test: (x) => x >= 601 },
     ]
 
-    const nums = filtered.map(m => Number(m.cilindraje)).filter(n => Number.isFinite(n))
-    const out = buckets.map(b => ({ name: b.name, value: nums.filter(b.test).length }))
-    return out.filter(x => x.value > 0)
+    const nums = filtered
+      .map((m) => Number(m.cilindraje))
+      .filter((n) => Number.isFinite(n))
+
+    const out = buckets.map((b) => ({
+      name: b.name,
+      value: nums.filter(b.test).length,
+    }))
+
+    return out.filter((x) => x.value > 0)
   }, [filtered])
-
-
 
   async function createMoto(e) {
     e.preventDefault()
@@ -102,19 +191,18 @@ export default function App() {
     const marca = form.marca.trim().toUpperCase()
     const modelo = form.modelo.trim()
     const cilindraje = Number(form.cilindraje)
-    
 
-    const existe = motos.some(m =>
-    m.marca.toLowerCase() === marca.toLowerCase() &&
-    m.modelo.toLowerCase() === modelo.toLowerCase()
+    const existe = motos.some(
+      (m) =>
+        String(m.marca ?? '').toLowerCase() === marca.toLowerCase() &&
+        String(m.modelo ?? '').toLowerCase() === modelo.toLowerCase()
     )
 
-if (existe) {
-  setError('⚠️ Esta moto ya está registrada.')
-  return
-}
+    if (existe) {
+      setError('⚠️ Esta moto ya está registrada.')
+      return
+    }
 
-    // 🔴 VALIDACIONES
     if (!marca || !modelo) {
       setError('⚠️ Marca y modelo son obligatorios.')
       return
@@ -138,13 +226,10 @@ if (existe) {
 
       if (!r.ok) throw new Error()
 
-      // 🟢 MENSAJE DE ÉXITO
       setSuccess('✅ Moto creada correctamente')
-
       setOpenCreate(false)
       setForm({ marca: '', modelo: '', cilindraje: '' })
       await refresh()
-
     } catch {
       setError('❌ Error al guardar la moto.')
     } finally {
@@ -152,69 +237,103 @@ if (existe) {
     }
   }
 
+  function cambiarSeccion(seccion) {
+    setSeccionActiva(seccion)
+    setSidebarOpen(false)
+  }
 
+  const navItems = [
+    { key: 'analitica', label: 'Analítica', icon: <BarChart3 size={18} /> },
+    { key: 'datos', label: 'Datos', icon: <Database size={18} /> },
+    { key: 'operacion', label: 'Operación', icon: <Wrench size={18} /> },
+  ]
 
   return (
-    <div className="app">
-      <aside className="sidebar">
+    <div className="appShell">
+      <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
         <div className="brand">
           <div className="logo">MS</div>
           <div>
             <div className="brandName">MotoSmart</div>
-            <div className="brandSub">Dashboard</div>
+            <div className="brandSub">Dashboard responsivo</div>
           </div>
+
+          <button
+            className="iconBtn mobileOnly"
+            type="button"
+            onClick={() => setSidebarOpen(false)}
+            aria-label="Cerrar menú"
+          >
+            <X size={18} />
+          </button>
         </div>
 
-        <div className="nav">
-          <button
-            className={`navItem ${seccionActiva === 'analitica' ? 'active' : ''}`}
-            onClick={() => setSeccionActiva('analitica')}
-            type="button"
-          >
-            <BarChart3 size={18} /> Analítica
-          </button>
+        <nav className="nav">
+          {navItems.map((item) => (
+            <button
+              key={item.key}
+              className={`navItem ${seccionActiva === item.key ? 'active' : ''}`}
+              onClick={() => cambiarSeccion(item.key)}
+              type="button"
+            >
+              {item.icon}
+              {item.label}
+            </button>
+          ))}
+        </nav>
 
-          <button
-            className={`navItem ${seccionActiva === 'datos' ? 'active' : ''}`}
-            onClick={() => setSeccionActiva('datos')}
-            type="button"
-          >
-            <Database size={18} /> API / Datos
+        <div className="sidebarBlock">
+          <div className="sidebarTitle">Accesos rápidos</div>
+          <button className="quickLink" type="button" onClick={() => setOpenCreate(true)}>
+            <Plus size={16} />
+            Registrar moto
           </button>
-
-          <button
-            className={`navItem ${seccionActiva === 'operacion' ? 'active' : ''}`}
-            onClick={() => setSeccionActiva('operacion')}
-            type="button"
-          >
-            <Wrench size={18} /> Operación
+          <button className="quickLink" type="button" onClick={refresh}>
+            <RefreshCcw size={16} />
+            Actualizar API
           </button>
         </div>
 
         <div className="sidebarFoot">
-          <div className="pill"><Tag size={16} /> Microservicios + Docker + K8s</div>
-          <div className="small">Consejo: usa <span className="mono">docker-compose up --build</span></div>
+          <div className="pill">
+            <Tag size={16} />
+            Microservicios + Docker + K8s
+          </div>
+          <div className="small">
+            Endpoint principal: <span className="mono">/api/motos</span>
+          </div>
         </div>
       </aside>
 
+      {sidebarOpen && (
+        <button
+          className="backdrop"
+          type="button"
+          aria-label="Cerrar menú lateral"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
       <main className="main">
-        <div className="topbar">
-          <div>
-            <div className="title">Panel de control</div>
-            <div className="subtitle">Inventario de motos (API + MySQL)</div>
+        <header className="topbar">
+          <div className="topbarLeft">
+            <button
+              className="iconBtn mobileOnly"
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              aria-label="Abrir menú"
+            >
+              <Menu size={18} />
+            </button>
+
+            <div>
+              <div className="title">Panel de control</div>
+              <div className="subtitle">Inventario de motos · API + MySQL</div>
+            </div>
           </div>
 
-          <div className="actions">
-            <div className="search">
-              <Search size={16} />
-              <input
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder="Buscar marca / modelo / cc…"
-              />
-            </div>
-
-            <button className="btn ghost" onClick={refresh} title="Refrescar" type="button">
+          <div className="topbarActions">
+            <button className="btn ghost" onClick={refresh} type="button">
               <RefreshCcw size={16} />
               {loading ? 'Cargando…' : 'Refrescar'}
             </button>
@@ -224,128 +343,192 @@ if (existe) {
               Nueva moto
             </button>
           </div>
+        </header>
+
+        <div className="breadcrumb">
+          <span>Inicio</span>
+          <ChevronRight size={14} />
+          <span>Dashboard</span>
+          <ChevronRight size={14} />
+          <span className="current">{normalizarSeccion(seccionActiva)}</span>
         </div>
+
+        <section className="toolbar panelLite">
+          <div className="toolbarSearch search">
+            <Search size={16} />
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Buscar marca, modelo o cilindraje"
+            />
+          </div>
+
+          <div className="filterGroup">
+            <div className="filterLabel">
+              <Filter size={15} />
+              Filtros
+            </div>
+
+            <select
+              value={marcaFiltro}
+              onChange={(e) => setMarcaFiltro(e.target.value)}
+              className="select"
+            >
+              <option value="todas">Todas las marcas</option>
+              {marcasDisponibles.map((marca) => (
+                <option key={marca} value={marca}>
+                  {marca}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={rangoFiltro}
+              onChange={(e) => setRangoFiltro(e.target.value)}
+              className="select"
+            >
+              <option value="todos">Todos los rangos</option>
+              <option value="bajo">≤ 150 cc</option>
+              <option value="medio">151 - 300 cc</option>
+              <option value="alto">301 - 600 cc</option>
+              <option value="premium">601+ cc</option>
+            </select>
+          </div>
+        </section>
 
         {error && <div className="alert error">{error}</div>}
         {success && <div className="alert success">{success}</div>}
 
-        {/* SECCIÓN ANALÍTICA */}
+        <section className="gridStats">
+          <Card
+            title="Total motos"
+            value={total}
+            hint="Resultados según filtros activos"
+            icon={<Database size={22} />}
+          />
+          <Card
+            title="Promedio cilindrada"
+            value={`${cilindrajes.avg} cc`}
+            hint={`Mínimo: ${cilindrajes.min} cc`}
+            icon={<BarChart3 size={22} />}
+          />
+          <Card
+            title="Cilindraje máximo"
+            value={`${cilindrajes.max} cc`}
+            hint="Mayor valor del listado actual"
+            icon={<Wrench size={22} />}
+          />
+          <Card
+            title="Marcas visibles"
+            value={marcasDisponibles.length}
+            hint="Opciones encontradas en inventario"
+            icon={<Tag size={22} />}
+          />
+        </section>
+
         {seccionActiva === 'analitica' && (
-          <>
-            <section className="grid">
-              <Card
-                title="Total motos"
-                value={total}
-                hint="Registros según filtro actual"
-                icon={<Database size={22} />}
-              />
-              <Card
-                title="Promedio cilindrada"
-                value={`${cilindrajes.avg} cc`}
-                hint={`Máximo: ${cilindrajes.max} cc`}
-                icon={<BarChart3 size={22} />}
-              />
-              <Card
-                title="Marcas (top)"
-                value={marcas.length}
-                hint="Top 8 por cantidad"
-                icon={<Tag size={22} />}
-              />
-            </section>
-
-            <section className="panels">
-              <div className="panel">
-                <div className="panelHead">
+          <section className="contentGrid">
+            <div className="panel">
+              <div className="panelHead">
+                <div>
                   <div className="panelTitle">Top marcas</div>
-                  <div className="panelHint">Cantidad de motos por marca</div>
-                </div>
-                <div className="panelBody">
-                  <div className="chartBox">
-                    {marcas.length ? (
-                      <ResponsiveContainer>
-                        <BarChart data={marcas}>
-                          <CartesianGrid strokeDasharray="3 3" />
-                          <XAxis dataKey="marca" tickMargin={8} />
-                          <YAxis allowDecimals={false} />
-                          <Tooltip />
-                          <Bar dataKey="cantidad" />
-                        </BarChart>
-                      </ResponsiveContainer>
-                    ) : (
-                      <div className="empty"> No hay datos. Agrega motos o cambia el filtro.</div>
-                    )}
-                  </div>
+                  <div className="panelHint">Jerarquía de marcas por cantidad registrada</div>
                 </div>
               </div>
 
-              <div className="panel">
-                <div className="panelHead">
-                  <div className="panelTitle">Distribución por rango de cilindraje (cc)</div>
-                  <div className="panelHint">Segmentación rápida</div>
-                </div>
-                <div className="panelBody">
-                  <div className="chartBox">
-                    {pieData.length ? (
-                      <ResponsiveContainer>
-                        <PieChart>
-                          <Tooltip />
-                          <Pie data={pieData} dataKey="value" nameKey="name" innerRadius={55} outerRadius={90}>
-                            {pieData.map((_, idx) => (
-                              <Cell key={idx} />
-                            ))}
-                          </Pie>
-                        </PieChart>
-                      </ResponsiveContainer>
-                    ) : (
-                      <div className="empty">
-                        Aún no hay cilindrajes para graficar. Inserta datos o cambia el filtro.
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="legend">
-                    {pieData.map((d) => (
-                      <div key={d.name} className="legendRow">
-                        <div className="dot" />
-                        <div className="legendName">{d.name}</div>
-                        <div className="legendValue mono">{d.value}</div>
-                      </div>
-                    ))}
-                  </div>
+              <div className="panelBody">
+                <div className="chartBox">
+                  {marcas.length ? (
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={marcas}>
+                        <CartesianGrid strokeDasharray="3 3" />
+                        <XAxis dataKey="marca" tickMargin={8} />
+                        <YAxis allowDecimals={false} />
+                        <Tooltip />
+                        <Bar dataKey="cantidad" />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  ) : (
+                    <div className="empty">No hay datos para mostrar.</div>
+                  )}
                 </div>
               </div>
-            </section>
-          </>
+            </div>
+
+            <div className="panel">
+              <div className="panelHead">
+                <div>
+                  <div className="panelTitle">Distribución por cilindraje</div>
+                  <div className="panelHint">Faceta visual por rangos</div>
+                </div>
+              </div>
+
+              <div className="panelBody">
+                <div className="chartBox">
+                  {pieData.length ? (
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Tooltip />
+                        <Pie
+                          data={pieData}
+                          dataKey="value"
+                          nameKey="name"
+                          innerRadius={50}
+                          outerRadius={88}
+                        >
+                          {pieData.map((_, idx) => (
+                            <Cell key={idx} />
+                          ))}
+                        </Pie>
+                      </PieChart>
+                    </ResponsiveContainer>
+                  ) : (
+                    <div className="empty">No hay rangos de cilindraje disponibles.</div>
+                  )}
+                </div>
+
+                <div className="legend">
+                  {pieData.map((d) => (
+                    <div key={d.name} className="legendRow">
+                      <div className="dot" />
+                      <div className="legendName">{d.name}</div>
+                      <div className="legendValue mono">{d.value}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </section>
         )}
 
-        {/* SECCIÓN DATOS */}
         {seccionActiva === 'datos' && (
           <section className="panel">
             <div className="panelHead">
               <div>
-                <div className="panelTitle">Listado</div>
+                <div className="panelTitle">Listado de motos</div>
                 <div className="panelHint">
                   {loading ? 'Refrescando datos…' : `${filtered.length} resultados`}
                 </div>
               </div>
+
               <div className="panelRight">
                 <div className="chip">GET <span className="mono">/api/motos</span></div>
                 <div className="chip">POST <span className="mono">/api/motos</span></div>
               </div>
             </div>
+
             <div className="panelBody">
               {loading ? (
                 <div className="empty">Cargando…</div>
+              ) : filtered.length ? (
+                <DataTable rows={filtered} />
               ) : (
-                filtered.length
-                  ? <DataTable rows={filtered} />
-                  : <div className="empty">🚫 No hay resultados para "{q}"</div>
+                <div className="empty">No hay resultados con los filtros actuales.</div>
               )}
             </div>
           </section>
         )}
 
-        {/* SECCIÓN OPERACIÓN */}
         {seccionActiva === 'operacion' && (
           <section className="panel">
             <div className="panelHead">
@@ -356,7 +539,7 @@ if (existe) {
             </div>
 
             <div className="panelBody">
-              <div className="grid">
+              <div className="gridStats">
                 <Card
                   title="Crear nueva moto"
                   value="POST"
@@ -366,34 +549,44 @@ if (existe) {
                 <Card
                   title="Actualizar datos"
                   value="GET"
-                  hint="Consulta nuevamente la API"
+                  hint="Consulta de nuevo la API"
                   icon={<RefreshCcw size={22} />}
                 />
                 <Card
-                  title="Filtro activo"
+                  title="Filtro de búsqueda"
                   value={q ? `"${q}"` : 'Ninguno'}
-                  hint="Búsqueda aplicada sobre la vista"
+                  hint="Texto activo en búsqueda"
                   icon={<Search size={22} />}
+                />
+                <Card
+                  title="Marca filtrada"
+                  value={marcaFiltro === 'todas' ? 'Todas' : marcaFiltro}
+                  hint="Faceta actual por marca"
+                  icon={<Filter size={22} />}
                 />
               </div>
 
-              <div style={{ marginTop: '16px' }}>
+              <div className="ctaRow">
                 <button className="btn" onClick={() => setOpenCreate(true)} type="button">
                   <Plus size={16} />
-                  Nueva moto
+                  Registrar nueva moto
                 </button>
               </div>
             </div>
           </section>
         )}
 
-        <Modal open={openCreate} title="Crear moto" onClose={() => !saving && setOpenCreate(false)}>
+        <Modal
+          open={openCreate}
+          title="Crear moto"
+          onClose={() => !saving && setOpenCreate(false)}
+        >
           <form className="form" onSubmit={createMoto}>
             <div className="row">
               <label>Marca</label>
               <input
                 value={form.marca}
-                onChange={(e) => setForm(f => ({ ...f, marca: e.target.value }))}
+                onChange={(e) => setForm((f) => ({ ...f, marca: e.target.value }))}
                 placeholder="Ej: Yamaha"
               />
             </div>
@@ -402,7 +595,7 @@ if (existe) {
               <label>Modelo</label>
               <input
                 value={form.modelo}
-                onChange={(e) => setForm(f => ({ ...f, modelo: e.target.value }))}
+                onChange={(e) => setForm((f) => ({ ...f, modelo: e.target.value }))}
                 placeholder="Ej: MT-07"
               />
             </div>
@@ -412,7 +605,7 @@ if (existe) {
               <input
                 type="number"
                 value={form.cilindraje}
-                onChange={(e) => setForm(f => ({ ...f, cilindraje: e.target.value }))}
+                onChange={(e) => setForm((f) => ({ ...f, cilindraje: e.target.value }))}
                 placeholder="Ej: 689"
               />
             </div>
