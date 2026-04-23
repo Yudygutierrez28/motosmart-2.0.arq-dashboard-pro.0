@@ -427,7 +427,16 @@ if (existe) {
                 Cancelar
               </button>
 
-              <button type="submit" className="btn" disabled={saving}>
+              <button
+                type="submit"
+                className="btn"
+                disabled={
+                  saving ||
+                  !form.marca.trim() ||
+                  !form.modelo.trim() ||
+                  !form.cilindraje
+                }
+              >
                 {saving ? 'Guardando…' : 'Guardar'}
               </button>
             </div>
