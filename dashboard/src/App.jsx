@@ -99,9 +99,20 @@ export default function App() {
   async function createMoto(e) {
     e.preventDefault()
 
-    const marca = form.marca.trim()
+    const marca = form.marca.trim().toUpperCase()
     const modelo = form.modelo.trim()
     const cilindraje = Number(form.cilindraje)
+    
+
+    const existe = motos.some(m =>
+    m.marca.toLowerCase() === marca.toLowerCase() &&
+    m.modelo.toLowerCase() === modelo.toLowerCase()
+    )
+
+if (existe) {
+  setError('⚠️ Esta moto ya está registrada.')
+  return
+}
 
     // 🔴 VALIDACIONES
     if (!marca || !modelo) {
