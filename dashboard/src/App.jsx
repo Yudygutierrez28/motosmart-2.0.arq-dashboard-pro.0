@@ -51,6 +51,7 @@ export default function App() {
   const [form, setForm] = useState({ marca: '', modelo: '', cilindraje: '' })
   const [saving, setSaving] = useState(false)
   const [seccionActiva, setSeccionActiva] = useState('analitica')
+  const [success, setSuccess] = useState('')
 
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase()
@@ -93,6 +94,8 @@ export default function App() {
     return out.filter(x => x.value > 0)
   }, [filtered])
 
+
+
   async function createMoto(e) {
     e.preventDefault()
 
@@ -100,14 +103,21 @@ export default function App() {
     const modelo = form.modelo.trim()
     const cilindraje = Number(form.cilindraje)
 
-    if (!marca || !modelo || !Number.isFinite(cilindraje)) {
-      setError('Completa marca, modelo y cilindraje (numérico).')
+    // 🔴 VALIDACIONES
+    if (!marca || !modelo) {
+      setError('⚠️ Marca y modelo son obligatorios.')
+      return
+    }
+
+    if (!Number.isFinite(cilindraje) || cilindraje <= 0) {
+      setError('⚠️ El cilindraje debe ser válido.')
       return
     }
 
     try {
       setSaving(true)
       setError('')
+      setSuccess('')
 
       const r = await fetch(`${API}/api/motos`, {
         method: 'POST',
@@ -115,20 +125,23 @@ export default function App() {
         body: JSON.stringify({ marca, modelo, cilindraje }),
       })
 
-      if (!r.ok) {
-        const txt = await r.text().catch(() => '')
-        throw new Error(txt || `HTTP ${r.status}`)
-      }
+      if (!r.ok) throw new Error()
+
+      // 🟢 MENSAJE DE ÉXITO
+      setSuccess('✅ Moto creada correctamente')
 
       setOpenCreate(false)
       setForm({ marca: '', modelo: '', cilindraje: '' })
       await refresh()
-    } catch (e) {
-      setError('No pude guardar la moto. Revisa tu backend (POST /api/motos) y la conexión a MySQL.')
+
+    } catch {
+      setError('❌ Error al guardar la moto.')
     } finally {
       setSaving(false)
     }
   }
+
+
 
   return (
     <div className="app">
@@ -202,7 +215,8 @@ export default function App() {
           </div>
         </div>
 
-        {error ? <div className="alert">{error}</div> : null}
+        {error && <div className="alert error">{error}</div>}
+        {success && <div className="alert success">{success}</div>}
 
         {/* SECCIÓN ANALÍTICA */}
         {seccionActiva === 'analitica' && (
@@ -247,7 +261,7 @@ export default function App() {
                         </BarChart>
                       </ResponsiveContainer>
                     ) : (
-                      <div className="empty">No hay datos para mostrar con el filtro actual.</div>
+                      <div className="empty"> No hay datos. Agrega motos o cambia el filtro.</div>
                     )}
                   </div>
                 </div>
@@ -314,7 +328,7 @@ export default function App() {
               ) : (
                 filtered.length
                   ? <DataTable rows={filtered} />
-                  : <div className="empty">Sin datos (o tu búsqueda no coincide).</div>
+                  : <div className="empty">🚫 No hay resultados para "{q}"</div>
               )}
             </div>
           </section>
